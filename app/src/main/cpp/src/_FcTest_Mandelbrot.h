@@ -120,9 +120,6 @@ size_t _FcTest_Mandelbrot_GL(FcWindow_t* pWindow, void* pMandel) {
 	mMandel->mProgram_Zoom_ID = FcGL_Program_getUniformLocation(&mMandel->mPlatform->mPlatform_GL, &mMandel->mProgram, "u_zoom");
 	mMandel->mProgram_maxIter_ID = FcGL_Program_getUniformLocation(&mMandel->mPlatform->mPlatform_GL, &mMandel->mProgram, "u_maxIter");
 
-	mMandel->mZoom = 2.5;
-	mMandel->mOffset[0] = -0.5;
-	mMandel->mOffset[1] = 0.0;
 	mMandel->mPrevX = 0;
 	mMandel->mPrevY = 0;
 	mMandel->mPinchDist = 0.0f;
@@ -322,6 +319,8 @@ FcError_t _FcTest_Mandelbrot(FcPlatform_t* pPlatform) {
 	memset(&mButton, 0, sizeof(mButton));
 	memset(&mTextView, 0, sizeof(mTextView));
 	mMandel.mPlatform = pPlatform;
+	mMandel.mZoom = 2.5f;
+	mMandel.mOffset[0] = -0.5f;
 	mConfig.mWindowConfig.mY = 100;
 	mConfig.mWindowConfig.mX = 100;
 	mConfig.mWindowConfig.mWidth = 1280;
@@ -380,8 +379,8 @@ FcError_t _FcTest_Mandelbrot(FcPlatform_t* pPlatform) {
 	FCLIBSSAFECALLF(mError, FcUI_dispatch(&mMandel.mUI));
 
 
-	FcUI_Object_free(&mConfig.mObjects);
 gError:
+	FcUI_Object_free(&mConfig.mObjects);
 	return mError;
 }
 

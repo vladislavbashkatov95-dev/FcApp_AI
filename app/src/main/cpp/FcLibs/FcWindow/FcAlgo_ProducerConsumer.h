@@ -33,7 +33,8 @@ enum FcAlgo_ProducerConsumer_type_e {
 	e_FcAlgo_callbackFunction_fp,
 	e_FcAlgo_callbackFunction_fpp,
 	e_FcAlgo_callbackFunction_fup,
-	e_FcAlgo_callbackFunction_fff
+	e_FcAlgo_callbackFunction_fff,
+	e_FcAlgo_callback_clear
 };
 
 typedef union FcAlgo_ProducerConsumer_Data_Type_t {
@@ -56,6 +57,7 @@ typedef struct FcAlgo_ProducerConsumer_Data_t {
 typedef struct FcAlgo_ProducerConsumer_t {
 	uintptr_t							i;
 	uintptr_t							mOffset;
+	uintptr_t mCompleted;
 	FcThread_t									mThread;
 	FcMutex_t									mMutex;
 	FcEvent_t									mEvent_Producer;
@@ -134,7 +136,7 @@ static inline FcError_t FcAlgo_ProducerConsumer_sync(FcAlgo_ProducerConsumer_t* 
 	if (mError) goto gError;
 	mError = FcMutex_Lock(&pThread->mMutex);
 	if (mError) goto gError;
-	mEmpty = (pThread->mOffset == pThread->i);
+	mEmpty = (pThread->mCompleted == pThread->i);
 	if (!mEmpty) {
 		mError = FcEvent_ResetEvent(&pThread->mEvent_Producer);
 		if (mError) {
@@ -145,8 +147,7 @@ static inline FcError_t FcAlgo_ProducerConsumer_sync(FcAlgo_ProducerConsumer_t* 
 	mError = FcMutex_Unlock(&pThread->mMutex);
 	if (mError) goto gError;
 	if (!mEmpty) {
-		if (FcThread_running(&pThread->mThread, &mError));
-			FcEvent_Signal_wait(&pThread->mEvent_Producer);
+		FcEvent_Signal_wait(&pThread->mEvent_Producer);
 	}
 gError:
 	return mError;
@@ -223,43 +224,10 @@ static inline FcError_t FcAlgo_ProducerConsumer_Queue_free(FcAlgo_ProducerConsum
 
 
 static inline FcError_t FcAlgo_ProducerConsumer_Callback_free(FcAlgo_ProducerConsumer_t* pThread) {
-	FcError_t mError = FCTHREAD_ERROR_NOERROR;
-	FcAlgo_ProducerConsumer_Data_t emptyValue = { e_FcAlgo_callFunction_empty, {NULL}, {NULL}, {NULL} };
-
-	if (!pThread) return FCTHREAD_ERROR_INVALID_ARGUMENT;
-
-	mError = FcMutex_Lock(&pThread->mMutex);
-	if (mError) return mError;
-
-	pThread->mCallbackFunction.id = 0;
-	pThread->mCallbackFunction.s0.v = NULL;
-	pThread->mCallbackFunction.s1.v = NULL;
-	pThread->mCallbackFunction.s2.v = NULL;
-
-	mError = FcMutex_Unlock(&pThread->mMutex);
-	if (mError) return mError;
-
-	mError = FcEvent_ResetEvent(&pThread->mEvent_Producer);
-	if (mError) return mError;
-
-	mError = FcEvent_SetEvent(&pThread->mEvent_Consumer);
-	if (mError) return mError;
-
-
-	mError = FcAlgo_ProducerConsumer_push(pThread, emptyValue);
-	if (mError) return mError;
-
-	if (FcEvent_Signal_wait(&pThread->mEvent_Producer)) {
-		mError = FcEvent_ResetEvent(&pThread->mEvent_Producer);
-		if (mError) return mError;
-		mError = FcEvent_ResetEvent(&pThread->mEvent_Consumer);
-		if (mError) return mError;
-	}
-
-	return mError;
+	FcAlgo_ProducerConsumer_Data_t clear = { e_FcAlgo_callback_clear, {0}, {0}, {0} };
+	FcError_t error = FcAlgo_ProducerConsumer_push(pThread, clear);
+	return error ? error : FcAlgo_ProducerConsumer_sync(pThread);
 }
-
-
 
 static inline FcError_t FcAlgo_ProducerConsumer_Callback_init(FcAlgo_ProducerConsumer_t* pThread, FcAlgo_ProducerConsumer_Data_t value) {
 	FcError_t mError = FCTHREAD_ERROR_NOERROR;

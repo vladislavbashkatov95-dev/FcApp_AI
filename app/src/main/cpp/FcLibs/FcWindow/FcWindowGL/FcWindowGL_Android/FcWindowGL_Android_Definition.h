@@ -25,139 +25,26 @@ FCDEF bool FcWindowGL_motionEventFilter(const GameActivityMotionEvent *motionEve
             (motionEvent->source & AINPUT_SOURCE_CLASS_JOYSTICK) != 0);
 }
 
-FCDEF FcWindow_Error_t
-FcEGL_Context_recreateSurface(FcEGL_Context_t *pContext, ANativeWindow *pWindow) {
-    FcWindow_Error_t mError = FCERROR_NOERROR;
-    EGLint format = 0;
-    EGLSurface mSurface = EGL_NO_SURFACE;
-
-    FCLIBSSAFECALL(mError, pContext, FCWINDOW_ERROR_PARAMETER_0);
-    FCLIBSSAFECALL(mError, pWindow, FCWINDOW_ERROR_PARAMETER_1);
-    FCLIBSSAFECALLOK(mError,
-                     pContext->mDisplay == EGL_NO_DISPLAY || pContext->mContext == EGL_NO_CONTEXT ||
-                     pContext->mConfig == NULL, FCWINDOW_ERROR_PARAMETER_0);
-
-    // 1. Если старая поверхность еще не уничтожена — отвязываем и уничтожаем её
-    if (pContext->mSurface != EGL_NO_SURFACE) {
-        eglMakeCurrent(pContext->mDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        eglDestroySurface(pContext->mDisplay, pContext->mSurface);
-        pContext->mSurface = EGL_NO_SURFACE;
-    }
-
-    // 2. Выставляем формат буферов Android-окна под сохраненный EGLConfig
-    FCLIBSSAFECALL(mError,
-                   eglGetConfigAttrib(pContext->mDisplay, pContext->mConfig, EGL_NATIVE_VISUAL_ID,
-                                      &format), FCWINDOW_ERROR_eglGetConfigAttrib_format_failed);
-    ANativeWindow_setBuffersGeometry(pWindow, 0, 0, format);
-
-    // 3. Создаем новый EGLSurface для нового ANativeWindow и привязываем к существующему контексту
-    FCLIBSSAFECALLOK(mError,
-                     (EGL_NO_SURFACE == (mSurface = eglCreateWindowSurface(pContext->mDisplay,
-                                                                           pContext->mConfig,
-                                                                           pWindow,
-                                                                           NULL))),
-                     FCWINDOW_ERROR_eglCreateContext_failed_for_all_versions);
-    FCLIBSSAFECALL(mError,
-                   eglMakeCurrent(pContext->mDisplay, mSurface, mSurface, pContext->mContext),
-                   FCWINDOW_ERROR__eglMakeCurrent_failed);
-
-    pContext->mSurface = mSurface;
-    return FCERROR_NOERROR;
-
-    gError:
-    if (mSurface != EGL_NO_SURFACE) {
-        eglDestroySurface(pContext->mDisplay, mSurface);
-    }
-    pContext->mSurface = EGL_NO_SURFACE;
-
-    return mError;
-}
-
-
-FCDEF size_t FcWindowGL_Android_DrawQueue_termSurface(void *pWindow) {
-    FcWindowGL_Android_t *mWindow = (FcWindowGL_Android_t *) pWindow;
-    if (!mWindow || !mWindow->mPlatform_GL) return 0;
-
-    EGLDisplay display = mWindow->mPlatform_GL->mPlatform_EGL.mDisplay;
-    if (display != EGL_NO_DISPLAY && mWindow->mContext.mContext.mSurface != EGL_NO_SURFACE) {
-        // Ждем завершения всех команд GPU для старого окна, чтобы не было QUEUE_BUFFER_TIMEOUT
-        glFinish();
-
-        // Отвязываем и уничтожаем ТОЛЬКО Surface, оставляя EGLContext и все текстуры/шейдеры живыми!
-        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        eglDestroySurface(display, mWindow->mContext.mContext.mSurface);
-        mWindow->mContext.mContext.mSurface = EGL_NO_SURFACE;
-    }
+FCDEF size_t FcWindowGL_Android_DrawQueue_init(void *data) {
+    FcWindowGL_Android_t *window = (FcWindowGL_Android_t *) data;
+    FcGL_Context_Window_Options_t options = {0};
+    options.mOptions.sRGB = true;
+    options.mOptions.mDebug = true;
+    options.mOptions.mWindow = window->mPlatform_Android->mApp->window;
+    window->mContextError =
+            FcGL_Context_Window_Native(window->mPlatform_GL, &window->mContext, &options);
     return 0;
 }
 
-FCDEF size_t FcWindowGL_Android_DrawQueue_init(void *pWindow) {
-    const GLubyte *mStringInfo;
-    EGLint mWidth = 0, mHeight = 0;
-    FcError_t mError = FCERROR_NOERROR;
-    FcWindowGL_Android_t *mWindow = (FcWindowGL_Android_t *) pWindow;
-    FcGL_Context_Window_Options_t mOptions = {0};
-
-    __android_log_print(ANDROID_LOG_INFO, "FcWindowGL",
-                        "DrawQueue_init platformAndroid=%p platformGL=%p context=%p",
-                        (void *) mWindow->mPlatform_Android, (void *) mWindow->mPlatform_GL,
-                        (void *) mWindow->mContext.mContext.mContext);
-    ANativeWindow *nativeWindow = mWindow->mPlatform_Android->mApp->window;
-    if (!nativeWindow) {
-        return FCWINDOW_ERROR_PARAMETER_0;
-    }
-
-    // Если контекста еще нет (первый старт) — инициализируем всё с нуля
-    if (mWindow->mContext.mContext.mContext == EGL_NO_CONTEXT ||
-        mWindow->mContext.mContext.mDisplay == EGL_NO_DISPLAY) {
-
-        mOptions.mOptions.sRGB = true;
-        mOptions.mOptions.mDebug = true;
-        mOptions.mOptions.mWindow = nativeWindow;
-
-        mError = FcGL_Context_Window_Native(mWindow->mPlatform_GL, &mWindow->mContext, &mOptions);
-        if (mError)
-            goto gError;
-
-        mStringInfo = glGetString(GL_VENDOR);
-        printf("%s\n", mStringInfo);
-        mStringInfo = glGetString(GL_RENDERER);
-        printf("%s\n", mStringInfo);
-        mStringInfo = glGetString(GL_VERSION);
-        printf("%s\n", mStringInfo);
-    } else {
-        // Контекст уже создан (приложение развернули после сворачивания) — пересоздаем только EGLSurface
-        mError = FcEGL_Context_recreateSurface(&mWindow->mContext.mContext, nativeWindow);
-        if (mError)
-            goto gError;
-    }
-
-    eglQuerySurface(mWindow->mPlatform_GL->mPlatform_EGL.mDisplay,
-                    mWindow->mContext.mContext.mSurface, EGL_WIDTH, &mWidth);
-    eglQuerySurface(mWindow->mPlatform_GL->mPlatform_EGL.mDisplay,
-                    mWindow->mContext.mContext.mSurface, EGL_HEIGHT, &mHeight);
-
-    mWindow->mWidth = mWidth;
-    mWindow->mHeight = mHeight;
-    mWindow->mLastPinchDistance = 0.0f;
-
-    return mError;
-
-    gError:
-    *((FcError_t *) &mWindow->mDrawQueue.mErrorStatus) = mError;
-    return mError;
-}
-
-
-FCDEF int FcWindowGL_Android_callback_error(size_t error, void *pWindow) {
-    FcWindowGL_Android_t *mWindow = (FcWindowGL_Android_t *) pWindow;
-
-    FcWindowGL_DrawQueue_Queue_free(&mWindow->mDrawQueue);
-    if (error) {
-        FcWindowGL_Android_DrawQueue_free(pWindow);
-        //SendMessage(mWindow->mWindow, _FCWINDOWGL_ATOM_WM_GL_ERROR, error, 0);
-    }
-    return error;
+FCDEF int FcWindowGL_Android_callback_error(size_t error, void *data) {
+    FcWindowGL_Android_t *window = (FcWindowGL_Android_t *) data;
+    FcAlgo_ProducerConsumer_t *queue = &window->mDrawQueue.mDrawQueue;
+    __android_log_print(ANDROID_LOG_ERROR, "FcWindowGL", "Graphics command failed: %zu", error);
+    // Stop drawing and keep the worker available for cleanup.
+    FcMutex_Lock(&queue->mMutex);
+    memset(&queue->mCallbackFunction, 0, sizeof(queue->mCallbackFunction));
+    FcMutex_Unlock(&queue->mMutex);
+    return 0;
 }
 
 FCDEF FcError_t FcWindowGL_Android_GraphicsQueue_setErrorFunction(FcWindowGL_Android_t *pWindow,
@@ -233,100 +120,79 @@ FCDEF FcPlatform_GL_t *FcWindowGL_Android_getPlatform_GL(const FcWindowGL_Androi
 }
 
 
-FCDEF void FcWindowGL_Android_handle(struct android_app *pApp, int32_t cmd) {
-    FcError_t mError = FCWINDOW_ERROR_NOERROR;
-    FcWindowGL_Android_t *mWindow = NULL;
-
-    if (pApp && pApp->userData) {
-        mWindow = (FcWindowGL_Android_t *) pApp->userData;
+FCDEF FcError_t FcWindowGL_Android_closeSurface(FcWindowGL_Android_t *window) {
+    FcError_t error = FCERROR_NOERROR;
+    if (window->mSurfaceReady) {
+        window->mSurfaceReady = false;
+        error = window->FcWindow_callbackWindow(FCWINDOW_EVENT_DESTROY, 0, 0, window->pData);
     }
-    __android_log_print(ANDROID_LOG_INFO, "FcWindowGL",
-                        "handle cmd=%d appWindow=%p userData=%p platformAndroid=%p",
-                        cmd, pApp ? (void *) pApp->window : NULL, (void *) mWindow,
-                        mWindow ? (void *) mWindow->mPlatform_Android : NULL);
+    FcError_t cleanupError = FcWindowGL_Android_free(window);
+    return error ? error : cleanupError;
+}
 
+FCDEF void FcWindowGL_Android_handle(struct android_app *pApp, int32_t cmd) {
+    FcWindowGL_Android_t *window = (FcWindowGL_Android_t *) pApp->userData;
+    if (!window) return;
+
+    FcError_t error = FCERROR_NOERROR;
     switch (cmd) {
-        case APP_CMD_INIT_WINDOW:
-            if (mWindow && pApp->window) {
-                FcAlgo_ProducerConsumer_Data_t mData;
+        case APP_CMD_INIT_WINDOW: {
+            if (!pApp->window || window->mQueueActive) break;
+            window->mWidth = ANativeWindow_getWidth(pApp->window);
+            window->mHeight = ANativeWindow_getHeight(pApp->window);
+            window->mLastPinchDistance = 0;
+            window->mMouseX = 0;
+            window->mMouseY = 0;
 
-                mWindow->mWidth = (size_t) ANativeWindow_getWidth(pApp->window);
-                mWindow->mHeight = (size_t) ANativeWindow_getHeight(pApp->window);
+            error = FcWindowGL_DrawQueue(&window->mDrawQueue);
+            if (error) break;
+            window->mQueueActive = true;
 
-                mData.id = e_FcAlgo_callFunction_fp;
-                mData.s0.p_v = FcWindowGL_Android_DrawQueue_init;
-                mData.s1.v = mWindow;
-                mData.s2.v = NULL;
+            FcAlgo_ProducerConsumer_Data_t init = {0};
+            init.id = e_FcAlgo_callFunction_fp;
+            init.s0.p_v = FcWindowGL_Android_DrawQueue_init;
+            init.s1.v = window;
+            error = FcWindowGL_Android_GraphicsQueue_setErrorFunction(
+                    window, FcWindowGL_Android_callback_error, window);
+            if (!error) error = FcWindowGL_DrawQueue_push(&window->mDrawQueue, &init);
+            if (!error) error = FcWindowGL_DrawQueue_sync(&window->mDrawQueue);
+            if (!error) error = window->mContextError;
+            if (error) {
+                FcWindowGL_Android_free(window);
+                break;
+            }
 
-                FCWINDOWSAFECALLF(mError, FcWindowGL_DrawQueue(&mWindow->mDrawQueue));
-                FCWINDOWSAFECALLF(mError, FcWindowGL_DrawQueue_push(&mWindow->mDrawQueue, &mData));
-                FCWINDOWSAFECALLF(mError, FcWindowGL_Android_GraphicsQueue_setErrorFunction(mWindow,
-                                                                                            FcWindowGL_Android_callback_error,
-                                                                                            mWindow));
-                FCWINDOWSAFECALLF(mError,
-                                  mWindow->FcWindow_callbackWindow(FCWINDOW_EVENT_CREATE, 0, 0,
-                                                                   mWindow->pData));
+            window->mSurfaceReady = true;
+            error = window->FcWindow_callbackWindow(FCWINDOW_EVENT_CREATE, 0, 0, window->pData);
+            if (error) {
+                FcWindowGL_Android_closeSurface(window);
+            } else {
+                __android_log_print(ANDROID_LOG_INFO, "FcWindowGL", "EGL surface initialized");
             }
             break;
+        }
 
         case APP_CMD_TERM_WINDOW:
-            if (mWindow) {
-                FCWINDOWSAFECALLF(mError,
-                                  mWindow->FcWindow_callbackWindow(FCWINDOW_EVENT_DESTROY, 0, 0,
-                                                                   mWindow->pData));
-                FCWINDOWSAFECALLF(mError, FcWindowGL_Android_free(mWindow));
-                // Don't destroy EGL context here - just mark as paused
-                // EGL context will be recreated on APP_CMD_INIT_WINDOW
-                //mWindow->mDrawQueue.mErrorStatus = 0;
-                //mWindow->mError = FCERROR_NOERROR;
-            }
+        case APP_CMD_DESTROY:
+            error = FcWindowGL_Android_closeSurface(window);
             break;
 
         case APP_CMD_WINDOW_RESIZED:
         case APP_CMD_CONFIG_CHANGED:
-            if (mWindow && pApp->window) {
-                mWindow->mWidth = (size_t) ANativeWindow_getWidth(pApp->window);
-                mWindow->mHeight = (size_t) ANativeWindow_getHeight(pApp->window);
-                FCWINDOWSAFECALLF(mError, mWindow->FcWindow_callbackWindow(FCWINDOW_EVENT_RESIZE,
-                                                                           mWindow->mWidth,
-                                                                           mWindow->mHeight,
-                                                                           mWindow->pData));
+            if (window->mSurfaceReady && pApp->window) {
+                window->mWidth = ANativeWindow_getWidth(pApp->window);
+                window->mHeight = ANativeWindow_getHeight(pApp->window);
+                error = window->FcWindow_callbackWindow(FCWINDOW_EVENT_RESIZE,
+                                                        window->mWidth, window->mHeight,
+                                                        window->pData);
             }
-            break;
-
-        case APP_CMD_GAINED_FOCUS:
-            if (mWindow) {
-                //mWindow->mDrawQueue.mErrorStatus = 0;
-                //mWindow->mError = FCERROR_NOERROR;
-            }
-            break;
-
-        case APP_CMD_LOST_FOCUS:
-            break;
-
-        case APP_CMD_PAUSE:
-            if (mWindow) {
-                //mWindow->mDrawQueue.mErrorStatus = 0;
-                //mWindow->mError = FCERROR_NOERROR;
-            }
-            break;
-
-        case APP_CMD_RESUME:
-            if (mWindow) {
-                //mWindow->mDrawQueue.mErrorStatus = 0;
-                //mWindow->mError = FCERROR_NOERROR;
-            }
-            break;
-
-        default:
             break;
     }
 
-    return;
-
-    gError:
-    if (mWindow != NULL) {
-        mWindow->mError = mError;
+    if (error) {
+        window->mError = error;
+        __android_log_print(ANDROID_LOG_ERROR, "FcWindowGL", "Window command %d failed: %zu",
+                            cmd, (size_t) error);
     }
 }
 
@@ -558,7 +424,6 @@ FcError_t FcWindowGL_Android_dispatch(FcWindowGL_Android_t *pWindow) {
     int events;
     struct android_poll_source *pSource;
     int result;
-    bool hasWindow = false;
 
     mError = FCERROR_NOERROR;
     mApp = NULL;
@@ -581,66 +446,25 @@ FcError_t FcWindowGL_Android_dispatch(FcWindowGL_Android_t *pWindow) {
         goto gError;
     }
 
-    mApp->userData = pWindow;
-    hasWindow = (mApp->window != NULL);
-
-    while (mApp->destroyRequested == 0) {
-        events = 0;
+    while (!mApp->destroyRequested) {
         pSource = NULL;
-
-        result = ALooper_pollOnce(-1, NULL, &events, (void **) (&pSource));
-
-        switch (result) {
-            case ALOOPER_POLL_TIMEOUT:
-                // Check if window appeared
-                if (!hasWindow && mApp->window != NULL) {
-                    hasWindow = true;
-                    pWindow->mDrawQueue.mErrorStatus = 0;
-                    pWindow->mError = FCERROR_NOERROR;
-                }
-                break;
-
-            case ALOOPER_POLL_WAKE:
-                break;
-
-            case ALOOPER_POLL_ERROR:
-                // Don't exit on poll error
-                break;
-
-            case ALOOPER_POLL_CALLBACK:
-                break;
-
-            default:
-                if (pSource != NULL) {
-                    pSource->process(mApp, pSource);
-                }
-                break;
-        }
-
-        // Check window state changes
-        bool currentHasWindow = (mApp->window != NULL);
-        if (!hasWindow && currentHasWindow) {
-            // Window appeared - resume processing
-            hasWindow = true;
-            pWindow->mDrawQueue.mErrorStatus = 0;
-            pWindow->mError = FCERROR_NOERROR;
-        } else if (hasWindow && !currentHasWindow) {
-            // Window disappeared - pause processing
-            hasWindow = false;
-        }
-
-        // Process input only when window exists
-        if (hasWindow && mApp->userData != NULL) {
+        result = ALooper_pollOnce(-1, NULL, &events, (void **) &pSource);
+        if (result >= 0 && pSource) pSource->process(mApp, pSource);
+        if (pWindow->mSurfaceReady) {
             FcWindowGL_Android_handleInput(mApp);
+        } else {
+            struct android_input_buffer *input = android_app_swap_input_buffers(mApp);
+            if (input) {
+                android_app_clear_motion_events(input);
+                android_app_clear_key_events(input);
+            }
         }
     }
 
-    if (pWindow->mError) {
-        mError = pWindow->mError;
-    }
-    if (pWindow->mDrawQueue.mErrorStatus) {
-        mError = pWindow->mDrawQueue.mErrorStatus;
-    }
+    mError = FcWindowGL_Android_closeSurface(pWindow);
+    mApp->onAppCmd = NULL;
+    mApp->userData = NULL;
+    if (!mError) mError = pWindow->mError;
 
     gError:
     return mError;
@@ -688,45 +512,28 @@ FCDEF FcError_t FcWindowGL_Android_GraphicsQueue_sync(FcWindowGL_Android_t *pWin
     return mError;
 }
 
-FCDEF size_t FcWindowGL_Android_DrawQueue_free(void *pWindow) {
-    FcWindowGL_Android_t *mWindow = (FcWindowGL_Android_t *) pWindow;
-    FcError_t mError = FcGL_Context_Window_Native_free(mWindow->mPlatform_GL, &mWindow->mContext);
-    if (mError) {
-        goto gError;
-    }
-    return mError;
-    gError:
-    *((FcError_t *) &mWindow->mDrawQueue.mErrorStatus) = mError;
-    return mError;
+FCDEF size_t FcWindowGL_Android_DrawQueue_free(void *data) {
+    FcWindowGL_Android_t *window = (FcWindowGL_Android_t *) data;
+    FcGL_Context_Window_Native_free(window->mPlatform_GL, &window->mContext);
+    eglReleaseThread();
+    __android_log_print(ANDROID_LOG_INFO, "FcWindowGL", "EGL resources released");
+    return 0;
 }
 
-FCDEF FcWindow_Error_t FcWindowGL_Android_free(FcWindowGL_Android_t *pWindow) {
-    FcAlgo_ProducerConsumer_Data_t mData = {0};
-    FcWindow_Error_t mError = FCERROR_NOERROR;
-    if (!pWindow) {
-        mError = FCWINDOW_ERROR_PARAMETER_0;
-        goto gError;
-    }
+FCDEF FcWindow_Error_t FcWindowGL_Android_free(FcWindowGL_Android_t *window) {
+    if (!window) return FCWINDOW_ERROR_PARAMETER_0;
+    if (!window->mQueueActive) return FCERROR_NOERROR;
 
-    mData.id = e_FcAlgo_callFunction_fp;
-    mData.s0.p_v = FcWindowGL_Android_DrawQueue_free;
-    mData.s1.v = pWindow;
-    mData.s2.v = NULL;
-
-    mError = FcWindowGL_DrawQueue_push(&pWindow->mDrawQueue, &mData);
-    if (mError)
-        goto gError;
-    mError = FcWindowGL_DrawQueue_free(&pWindow->mDrawQueue);
-    if (mError)
-        goto gError;
-
-
-    gError:
-    if (pWindow)
-        memset(pWindow, 0, sizeof(*pWindow));
-    return mError;
+    FcAlgo_ProducerConsumer_Data_t cleanup = {0};
+    cleanup.id = e_FcAlgo_callFunction_fp;
+    cleanup.s0.p_v = FcWindowGL_Android_DrawQueue_free;
+    cleanup.s1.v = window;
+    FcWindow_Error_t error = FcWindowGL_DrawQueue_push(&window->mDrawQueue, &cleanup);
+    FcWindow_Error_t queueError = FcWindowGL_DrawQueue_free(&window->mDrawQueue);
+    window->mQueueActive = false;
+    memset(&window->mContext, 0, sizeof(window->mContext));
+    return error ? error : queueError;
 }
-
 
 #endif
 #endif

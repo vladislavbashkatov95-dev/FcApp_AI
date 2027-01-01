@@ -313,7 +313,9 @@ FCTHREADDEF BOOL FcEvent_Signal(FcEvent_t *pEvent) {
 FCTHREADDEF BOOL FcEvent_Signal_wait(FcEvent_t *pEvent) {
     bool mResult;
     pthread_mutex_lock(&pEvent->mMutex);
-    pthread_cond_wait(&pEvent->mEvent, &pEvent->mMutex);
+    while (!pEvent->mFlag) {
+        if (pthread_cond_wait(&pEvent->mEvent, &pEvent->mMutex)) break;
+    }
     mResult = pEvent->mFlag;
     pthread_mutex_unlock(&pEvent->mMutex);
     return mResult;

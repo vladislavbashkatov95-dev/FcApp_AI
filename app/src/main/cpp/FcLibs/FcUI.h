@@ -83,7 +83,15 @@ gError:
 FCUIDEF FcError_t FcUI_dispatch(FcUI_t* pUI) {
 	FcError_t mError = FCUI_ERROR_NOERROR;
 	FCUISAFECALL(mError, (pUI), FCUI_ERROR_PARAMETERS);
+#ifdef __ANDROID__
+	mError = FcUI_Window_dispatch(&pUI->mWindow);
+	{
+		FcError_t fontError = FcUI_Font_free(&pUI->mFont);
+		if (!mError) mError = fontError;
+	}
+#else
 	FCUISAFECALLF(mError, FcUI_Window_dispatch(&pUI->mWindow));
+#endif
 gError:
 	return mError;
 }
@@ -164,8 +172,10 @@ FCUIDEF FcError_t FcUI_Window_callbackWindow(size_t uMSG, size_t wParam, size_t 
 		FCUISAFECALLF(mError, FcUI_View_Field_free(&mUI->mViewField));
 		FCUISAFECALLF(mError, FcUI_View_free(&mUI->mView));
 		FCUISAFECALLF(mError, FcUI_Config_free(&mUI->mConfig));
+#ifndef __ANDROID__
 		FCUISAFECALLF(mError, FcUI_Font_free(&mUI->mFont));
 		FCUISAFECALLF(mError, FcUI_Window_free(&mUI->mWindow));
+#endif
 
 		break;
 	}

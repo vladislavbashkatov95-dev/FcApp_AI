@@ -157,6 +157,10 @@ FCUIDEF FcError_t FcUI_Config_Graphics_GL_0_free(FcUI_Config_Graphics_GL_0_t* pG
     }
     FCUISAFECALLF(mError, FcUI_Texture_2D_GL_free(&pGraphics->mTexture));
     FCUISAFECALLF(mError, FcUI_Program_free(&pGraphics->mProgram));
+    // Queued texture deletion still references these structs.
+    if (pGraphics->mTexture.mWindow) {
+        FCUISAFECALLF(mError, FcUI_Window_GraphicsQueue_sync_GL(pGraphics->mTexture.mWindow));
+    }
     pGraphics->mResizeData = NULL;
     pGraphics->pResizeWindow = NULL;
     pGraphics->mMVP_GL0 = FcMatrix4x4f_identity();

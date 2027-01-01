@@ -8,6 +8,9 @@
 
 typedef struct _FcWindowGL_Android_t{
     FcError_t                   mError;
+    FcError_t                   mContextError;
+    bool                        mQueueActive;
+    bool                        mSurfaceReady;
     FcPlatform_Android_t		*mPlatform_Android;
     FcPlatform_GL_t			    *mPlatform_GL;
     FcGL_Context_Window_t        mContext;

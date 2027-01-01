@@ -18,7 +18,7 @@ FCDEF FcWindow_Error_t FcEGL_Context(FcPlatform_GL_t *pPlatform_GL, FcEGL_Contex
     EGLConfig foundConfig = NULL;
     EGLSurface mSurface = NULL;
     const EGLint attribs[] = {
-            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT | EGL_OPENGL_ES2_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
             EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
             EGL_BLUE_SIZE, 8,
             EGL_GREEN_SIZE, 8,
@@ -27,17 +27,7 @@ FCDEF FcWindow_Error_t FcEGL_Context(FcPlatform_GL_t *pPlatform_GL, FcEGL_Contex
             EGL_NONE
     };
     EGLContext mContext = EGL_NO_CONTEXT;
-    EGLint contextAttribsES31[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 1,
-                                   EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-    EGLint contextAttribsES30[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_CLIENT_VERSION, 3,
-                                   EGL_NONE};
-    EGLint contextAttribsES20[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
-    const EGLint *contextAttribsList[] = {
-            contextAttribsES31,
-            contextAttribsES30,
-            contextAttribsES20
-    };
-    const size_t numAttempts = sizeof(contextAttribsList) / sizeof(contextAttribsList[0]);
+    const EGLint contextAttribs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
 
     FCLIBSSAFECALL(mError, pPlatform_GL, FCWINDOW_ERROR_PARAMETER_0);
     FCLIBSSAFECALL(mError, pContext, FCWINDOW_ERROR_PARAMETER_1);
@@ -65,12 +55,7 @@ FCDEF FcWindow_Error_t FcEGL_Context(FcPlatform_GL_t *pPlatform_GL, FcEGL_Contex
     }
     FCLIBSSAFECALL(mError, foundConfig,
                    FCWINDOW_ERROR_No_suitable_config_found_using_first_available);
-    for (i = 0; i < numAttempts; ++i) {
-        mContext = eglCreateContext(mDisplay, foundConfig, NULL, contextAttribsList[i]);
-        if (mContext != EGL_NO_CONTEXT) {
-            break;
-        }
-    }
+    mContext = eglCreateContext(mDisplay, foundConfig, EGL_NO_CONTEXT, contextAttribs);
     FCLIBSSAFECALLOK(mError, mContext == EGL_NO_CONTEXT,
                      FCWINDOW_ERROR_eglCreateContext_failed_for_all_versions);
     FCLIBSSAFECALL(mError, eglGetConfigAttrib(mDisplay, foundConfig, EGL_NATIVE_VISUAL_ID, &format),

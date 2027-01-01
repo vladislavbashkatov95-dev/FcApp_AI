@@ -3,6 +3,9 @@
 
 #include "FcWindow/FcPlatform/FcPlatform_GL.h"
 #include "FcWindow/FcError.h"
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 typedef struct FcGL_Program_t {
 	GLuint mID;
@@ -45,7 +48,11 @@ FCDEF FcError_t FcGL_Program_checkErrorShader(const FcPlatform_GL_t* pPlatform_G
 			if (infoLog) {
 				GLint messageLength = 0;
 				glGetShaderInfoLog(shader, infoLength, &messageLength, infoLog);
+#ifdef __ANDROID__
+				__android_log_print(ANDROID_LOG_ERROR, "FcWindowGL", "Shader %s: %s", text, infoLog);
+#else
 				fprintf(stderr, "[OpenGL Shader Error] %s - %s\n", text, infoLog);
+#endif
 				printf("[OpenGL Shader Error] %s - %s\n", text, infoLog);
 				free(infoLog);
 			}

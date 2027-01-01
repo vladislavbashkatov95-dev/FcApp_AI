@@ -5,7 +5,11 @@
 
 typedef size_t FcError_t;
 
+#ifdef __ANDROID__
+#define GLSL(str) (const char*)"#version 300 es\n" #str
+#else
 #define GLSL(str) (const char*)"#version 320 es\n" #str
+#endif
 
 #define FCDEF static inline
 

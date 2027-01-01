@@ -36,10 +36,12 @@ int Main(FcPlatform_t* pPlatform, char** argc, int argv)
 	//FCLIBSSAFECALLF(mError, xBall(pPlatform));
 	//#pragma omp parallel for
 	//for (ptrdiff_t i = 0 ; i < 10; i++)
+#ifndef __ANDROID__
 	FCLIBSSAFECALLF(mError, FcTest_UI(pPlatform));
 //#pragma omp parallel for
 	//for (ptrdiff_t i = 0 ; i < 10; i++)
 	FCLIBSSAFECALLF(mError, FcTest_NN(pPlatform));
+#endif
 	//FcTest_Pixel(pPlatform);
 
 	//mError = FcTest_Triangulation(pPlatform);
